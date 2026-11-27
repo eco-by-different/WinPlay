@@ -43,7 +43,7 @@ The underlying PowerShell script is clean. If your system blocks the `.exe`, you
 
 ## Requirements
 
-- Windows 10 or Windows 11
+- Windows Media Player Legacy runtime is required. On Windows 10/11 N, install the Media Feature Pack.
 - Windows PowerShell 5.1 for the script version
 - Playback support depends on the codecs and multimedia components available in Windows
 
