@@ -49,6 +49,9 @@ taskbar.ThumbBarAddButtons(hwnd,1,b);
 }
 public static void SetTaskbarState(bool playing){if(taskbar==null||taskbarHwnd==IntPtr.Zero)return;
 ThumbButton[] b={Button(playing)};taskbar.ThumbBarUpdateButtons(taskbarHwnd,1,b);}
+public static void ReleaseTaskbar(){
+if(playIcon!=null){playIcon.Dispose();playIcon=null;}if(pauseIcon!=null){pauseIcon.Dispose();pauseIcon=null;}
+if(taskbar!=null){Marshal.FinalReleaseComObject(taskbar);taskbar=null;}taskbarHwnd=IntPtr.Zero;}
 }
 '@
 Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location)
@@ -127,7 +130,7 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <Button x:Name="OpenButton" Content="OPEN"/>
 <Button x:Name="PlayButton" Grid.Column="1" Content="PLAY"/>
 <Button x:Name="StopButton" Grid.Column="2" Content="STOP"/>
-<Button x:Name="MuteButton" Grid.Column="4" Content="MUTE" MinWidth="48" Margin="8,0,6,0" ToolTip="Mute"/>
+<Button x:Name="MuteButton" Grid.Column="4" Content="MUTE" Width="76" Margin="8,0,6,0" ToolTip="Mute"/>
 <TextBlock Grid.Column="5" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
 <Slider x:Name="Volume" Grid.Column="6" Orientation="Horizontal" Minimum="0" Maximum="100" Value="30" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
 <TextBlock x:Name="VolumePercent" Grid.Column="7" Text="30%" Margin="4,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#B8C4D8"/>
@@ -163,7 +166,8 @@ function Update-Volume([double]$value) {
     $muted = $percent -eq 0
     $VolumePercent.Text = "$percent%"
     $MuteButton.ToolTip = if ($muted) { "Unmute" } else { "Mute" }
-        $MuteButton.Background = if ($muted) { '#8A2E2E' } else { '#202530' }
+    $MuteButton.Content = if ($muted) { 'UNMUTE' } else { 'MUTE' }
+    $MuteButton.Background = if ($muted) { '#8A2E2E' } else { '#202530' }
 }
 # Open media and provide playback, seeking, mute, and fullscreen actions.
 function Open-Media([string]$path) {
@@ -190,7 +194,7 @@ function Open-Media([string]$path) {
         $fileName = [IO.Path]::GetFileName($path)
         $window.Title = "$fileName - WinPlay"
         $Status.Text = "LOADING: $fileName"
-        $Player.Source = [Uri]$path
+        $Player.Source = [Uri]::new([IO.Path]::GetFullPath($path), [UriKind]::Absolute)
         # Start playback as soon as the media source is assigned.
         $Player.Play()
     }
@@ -412,5 +416,6 @@ $window.Add_Closed({
     $timer.Stop()
     $Player.Close()
     [WinPlayNative]::KeepAwake($false)
+    [WinPlayNative]::ReleaseTaskbar()
 })
 [void]$window.ShowDialog()
