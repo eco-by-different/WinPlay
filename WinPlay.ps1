@@ -1,16 +1,59 @@
+# Load WPF and drawing assemblies used by the interface and taskbar icons.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+Add-Type -AssemblyName System.Drawing
+# Define the small Win32 and COM bridge for power-state control and taskbar buttons.
 $native = @'
-using System;using System.Runtime.InteropServices;
+using System;using System.Drawing;using System.Drawing.Drawing2D;using System.Runtime.InteropServices;
 public static class WinPlayNative{
 [DllImport("kernel32.dll")]static extern IntPtr GetConsoleWindow();
 [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int n);
 [DllImport("kernel32.dll")]static extern uint SetThreadExecutionState(uint f);
 public static void HideConsole(){var h=GetConsoleWindow();if(h!=IntPtr.Zero)ShowWindow(h,0);}
 public static void KeepAwake(bool a){SetThreadExecutionState(a?0x80000003u:0x80000000u);}
+
+// Native structure and COM interface for the Windows taskbar thumbnail toolbar.
+[StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+public struct ThumbButton{
+public uint dwMask;public uint iId;public uint iBitmap;public IntPtr hIcon;
+[MarshalAs(UnmanagedType.ByValTStr,SizeConst=260)]public string szTip;public uint dwFlags;
+}
+[ComImport,Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface ITaskbarList3{
+void HrInit();void AddTab(IntPtr h);void DeleteTab(IntPtr h);void ActivateTab(IntPtr h);void SetActiveAlt(IntPtr h);
+void MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool f);
+void SetProgressValue(IntPtr h,uint c,uint t);void SetProgressState(IntPtr h,int s);
+void RegisterTab(IntPtr hTab,IntPtr hWndMDI);void UnregisterTab(IntPtr hTab);void SetTabOrder(IntPtr hTab,IntPtr hInsertBefore);
+void SetTabActive(IntPtr hTab,IntPtr hWndMDI,uint dwReserved);
+void ThumbBarAddButtons(IntPtr h,uint c,[In,MarshalAs(UnmanagedType.LPArray,SizeParamIndex=1)]ThumbButton[] p);
+void ThumbBarUpdateButtons(IntPtr h,uint c,[In,MarshalAs(UnmanagedType.LPArray,SizeParamIndex=1)]ThumbButton[] p);
+void ThumbBarSetImageList(IntPtr h,IntPtr himl);void SetOverlayIcon(IntPtr h,IntPtr icon,[MarshalAs(UnmanagedType.LPWStr)]string tip);
+void SetThumbnailTooltip(IntPtr h,[MarshalAs(UnmanagedType.LPWStr)]string tip);void SetThumbnailClip(IntPtr h,ref IntPtr clip);
+}
+// Build the toolbar icons and keep their handles alive for the window lifetime.
+static ITaskbarList3 taskbar;static IntPtr taskbarHwnd=IntPtr.Zero;static Icon playIcon;static Icon pauseIcon;
+static Icon MakeIcon(bool playing){
+Bitmap bmp=new Bitmap(32,32,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+using(Graphics g=Graphics.FromImage(bmp)){g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Color.Transparent);
+using(SolidBrush brush=new SolidBrush(Color.White)){if(playing){g.FillRectangle(brush,8,7,6,18);g.FillRectangle(brush,18,7,6,18);}else{g.FillPolygon(brush,new[]{new Point(8,6),new Point(8,26),new Point(25,16)});}}}
+Icon icon=Icon.FromHandle(bmp.GetHicon());bmp.Dispose();return icon;
+}
+static ThumbButton Button(bool playing){
+return new ThumbButton{dwMask=0x2u|0x4u|0x8u,iId=1,iBitmap=0,hIcon=(playing?pauseIcon:playIcon).Handle,
+szTip=(playing?"Pause":"Play"),dwFlags=0};
+}
+public static void InitTaskbar(IntPtr hwnd){
+Type t=Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11d0-958A-006097C9A090"),true);
+taskbar=(ITaskbarList3)Activator.CreateInstance(t);taskbar.HrInit();taskbarHwnd=hwnd;
+playIcon=MakeIcon(false);pauseIcon=MakeIcon(true);ThumbButton[] b={Button(false)};
+taskbar.ThumbBarAddButtons(hwnd,1,b);
+}
+public static void SetTaskbarState(bool playing){if(taskbar==null||taskbarHwnd==IntPtr.Zero)return;
+ThumbButton[] b={Button(playing)};taskbar.ThumbBarUpdateButtons(taskbarHwnd,1,b);}
 }
 '@
-Add-Type -TypeDefinition $native -Language CSharp
+Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location)
 [WinPlayNative]::HideConsole()
+# Define the player window, styling, video surface, timeline, and controls.
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WinPlay 1.0 - powered by Windows" Width="760" Height="500" MinWidth="520" MinHeight="340" WindowStartupLocation="CenterScreen" Background="#0B0E13" Foreground="#F2F2F2" FontFamily="Segoe UI" FontSize="12">
 <Window.Resources>
@@ -78,12 +121,14 @@ Add-Type -TypeDefinition $native -Language CSharp
 <ColumnDefinition Width="*"/>
 <ColumnDefinition Width="Auto"/>
 <ColumnDefinition Width="110"/>
+<ColumnDefinition Width="110"/>
 </Grid.ColumnDefinitions>
 <Button x:Name="OpenButton" Content="OPEN"/>
 <Button x:Name="PlayButton" Grid.Column="1" Content="PLAY"/>
 <Button x:Name="StopButton" Grid.Column="2" Content="STOP"/>
-<TextBlock Grid.Column="4" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
-<Slider x:Name="Volume" Grid.Column="5" Minimum="0" Maximum="1" Value="0.30" SmallChange="0.02" LargeChange="0.10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
+<Button x:Name="MuteButton" Grid.Column="4" Content="MUTE" MinWidth="48" Margin="8,0,6,0" ToolTip="Mute"/>
+<TextBlock Grid.Column="5" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
+<Slider x:Name="Volume" Grid.Column="6" Minimum="0" Maximum="1" Value="0.30" SmallChange="0.02" LargeChange="0.10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
 </Grid>
 <TextBlock x:Name="Status" Grid.Row="3" Text="Ready. Drop a file or click Open." Foreground="#B8C4D8" FontStyle="Italic" Margin="2,10,0,0"/>
 </Grid>
@@ -92,22 +137,42 @@ Add-Type -TypeDefinition $native -Language CSharp
 $reader = [System.Xml.XmlNodeReader]::new($xaml)
 $window = [Windows.Markup.XamlReader]::Load($reader)
 $reader.Close()
-'Root','VideoBorder','Player','DropHint','TimelinePanel','Timeline','CurrentTime','TotalTime','Controls','OpenButton','PlayButton','StopButton','Volume','Status' | ForEach-Object {
+# Resolve named XAML controls and initialize shared playback state.
+'Root','VideoBorder','Player','DropHint','TimelinePanel','Timeline','CurrentTime','TotalTime','Controls','OpenButton','PlayButton','StopButton','MuteButton','Volume','Status' | ForEach-Object {
     Set-Variable -Name $_ -Value $window.FindName($_)
 }
 $state = @{ Loaded=$false; Playing=$false; Seeking=$false; Fullscreen=$false
     OldState=$null; LastVolume=0.30 }
+# Format media times and synchronize the visible playback and volume state.
 function Format-Time([TimeSpan]$time) {
-    if ($time.TotalHours -ge 1) { '{0}:{1:00}:{2:00}' -f [int]$time.TotalHours, $time.Minutes, $time.Seconds }
-    else { '{0:00}:{1:00}' -f [int]$time.TotalMinutes, $time.Seconds }
+    if ($time.TotalHours -ge 1) { '{0}:{1:00}:{2:00}' -f ($time.Days * 24 + $time.Hours), $time.Minutes, $time.Seconds }
+    else { '{0:00}:{1:00}' -f $time.Minutes, $time.Seconds }
 }
 function Set-Playing([bool]$value) {
     $state.Playing = $value
     $PlayButton.Content = if ($value) { 'PAUSE' } else { 'PLAY' }
+    [WinPlayNative]::SetTaskbarState($value)
     [WinPlayNative]::KeepAwake($value)
 }
+function Update-Volume([double]$value) {
+    $Player.Volume = $value
+    if ($value -gt 0) { $state.LastVolume = $value }
+    $percent = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, $value)) * 100)
+    $Volume.ToolTip = "Volume: $percent%"
+    $MuteButton.ToolTip = if ($percent -eq 0) { "Unmute" } else { "Mute" }
+    $MuteButton.Content = if ($percent -eq 0) { 'MUTE/X' } else { 'MUTE' }
+    $MuteButton.Background = if ($percent -eq 0) { '#8A2E2E' } else { '#202530' }
+}
+# Open media and provide playback, seeking, mute, and fullscreen actions.
 function Open-Media([string]$path) {
-    if (-not [IO.File]::Exists($path)) { return }
+    if ([IO.Directory]::Exists($path)) {
+        $Status.Text = 'FOLDERS CANNOT BE OPENED. SELECT ONE MEDIA FILE.'
+        return
+    }
+    if (-not [IO.File]::Exists($path)) {
+        $Status.Text = 'THE SELECTED FILE DOES NOT EXIST.'
+        return
+    }
     try {
         $state.Seeking = $false
         $Player.Stop()
@@ -120,14 +185,18 @@ function Open-Media([string]$path) {
         $CurrentTime.Text = $TotalTime.Text = '00:00'
         $DropHint.Visibility = 'Visible'
         $DropHint.Text = 'LOADING...'
-        $Status.Text = "Loading: $([IO.Path]::GetFileName($path))"
+        $fileName = [IO.Path]::GetFileName($path)
+        $window.Title = "$fileName - WinPlay"
+        $Status.Text = "LOADING: $fileName"
         $Player.Source = [Uri]$path
+        # Start playback as soon as the media source is assigned.
         $Player.Play()
     }
     catch {
         $state.Loaded = $false
         $DropHint.Text = 'DROP MEDIA HERE'
-        $Status.Text = 'Unable to open the selected file.'
+        $window.Title = 'WinPlay 1.0 - powered by Windows'
+        $Status.Text = 'UNABLE TO OPEN THE SELECTED FILE.'
     }
 }
 function Toggle-Play {
@@ -135,13 +204,13 @@ function Toggle-Play {
     if ($state.Playing) {
         $Player.Pause()
         Set-Playing $false
-        $Status.Text = 'Paused.'
+        $Status.Text = 'PAUSED.'
     } else {
         $position = $Player.Position
         $Player.Play()
         $Player.Position = $position
         Set-Playing $true
-        $Status.Text = 'Playing.'
+        $Status.Text = 'PLAYING.'
     }
 }
 function Stop-Media {
@@ -151,7 +220,7 @@ function Stop-Media {
     $Timeline.Value = 0
     $CurrentTime.Text = '00:00'
     Set-Playing $false
-    $Status.Text = 'Stopped.'
+    $Status.Text = 'STOPPED.'
 }
 function Set-MediaPosition([double]$seconds) {
     if (-not $state.Loaded) { return }
@@ -201,14 +270,17 @@ function Toggle-Fullscreen {
 $openDialog = [Microsoft.Win32.OpenFileDialog]::new()
 $openDialog.Title = 'Open media'
 $openDialog.Filter = 'Media files|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.m4v;*.mp3;*.wav;*.wma;*.m4a;*.aac;*.flac|All files|*.*'
+$openDialog.Multiselect = $false
 function Show-OpenDialog {
     if ($openDialog.ShowDialog($window)) { Open-Media $openDialog.FileName }
 }
+# Connect the interface controls and support dropping a media file onto the window.
 $OpenButton.Add_Click({ Show-OpenDialog })
 $PlayButton.Add_Click({ Toggle-Play })
 $StopButton.Add_Click({ Stop-Media })
-$Player.Volume = $Volume.Value
-$Volume.Add_ValueChanged({ $Player.Volume = $Volume.Value })
+$MuteButton.Add_Click({ Toggle-Mute })
+Update-Volume $Volume.Value
+$Volume.Add_ValueChanged({ Update-Volume $Volume.Value })
 $Root.Add_PreviewDragOver({
     param($sender, $e)
     $e.Effects = if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { 'Copy' } else { 'None' }
@@ -216,17 +288,21 @@ $Root.Add_PreviewDragOver({
 })
 $Root.Add_Drop({
     param($sender, $e)
-    $files = $e.Data.GetData([Windows.DataFormats]::FileDrop)
-    if ($files -and -not [IO.Directory]::Exists($files[0])) { Open-Media $files[0] }
+    $files = @($e.Data.GetData([Windows.DataFormats]::FileDrop))
+    if ($files.Count -ne 1 -or $null -eq $files[0]) {
+        $Status.Text = 'DROP ONE FILE AT A TIME.'
+        return
+    }
+    Open-Media $files[0]
 })
+# Update UI state when media opens, ends, or cannot be played.
 $Player.Add_MediaOpened({
-    $Player.Pause()
-    $Player.Position = [TimeSpan]::Zero
     $state.Loaded = $true
     $state.Seeking = $false
-    Set-Playing $false
+    Set-Playing $true
     $hasVideo = $Player.NaturalVideoWidth -gt 0 -and $Player.NaturalVideoHeight -gt 0
     $fileName = [IO.Path]::GetFileName($Player.Source.LocalPath)
+    $window.Title = "$fileName - WinPlay"
     if ($hasVideo) {
         $DropHint.Visibility = 'Collapsed'
     } else {
@@ -237,16 +313,16 @@ $Player.Add_MediaOpened({
         $Timeline.Maximum = $Player.NaturalDuration.TimeSpan.TotalSeconds
         $TotalTime.Text = Format-Time $Player.NaturalDuration.TimeSpan
     }
-    $Timeline.Value = 0
-    $CurrentTime.Text = '00:00'
-    $Status.Text = if ($hasVideo) { "Ready: $fileName" } else { "Ready (audio): $fileName" }
+    $Timeline.Value = [Math]::Min($Timeline.Maximum, $Player.Position.TotalSeconds)
+    $CurrentTime.Text = Format-Time $Player.Position
+    $Status.Text = 'PLAYING.'
 })
 $Player.Add_MediaEnded({
     $Player.Stop()
     $Timeline.Value = 0
     $CurrentTime.Text = '00:00'
     Set-Playing $false
-    $Status.Text = 'Finished.'
+    $Status.Text = 'FINISHED.'
 })
 $Player.Add_MediaFailed({
     param($sender, $e)
@@ -254,8 +330,10 @@ $Player.Add_MediaFailed({
     Set-Playing $false
     $DropHint.Text = 'DROP MEDIA HERE'
     $DropHint.Visibility = 'Visible'
-    $Status.Text = "Windows could not play this media: $($e.ErrorException.Message)"
+    $window.Title = 'WinPlay 1.0 - powered by Windows'
+    $Status.Text = "WINDOWS COULD NOT PLAY THIS MEDIA: $($e.ErrorException.Message)"
 })
+# Wire seeking, fullscreen gestures, and keyboard shortcuts.
 $Timeline.Add_PreviewMouseLeftButtonDown({ $state.Seeking = $true })
 $Timeline.Add_ValueChanged({
     if ($state.Seeking -and $state.Loaded) { Set-MediaPosition $Timeline.Value }
@@ -294,6 +372,7 @@ $keyHandler = [Windows.Input.KeyEventHandler]{
     $e.Handled = $true
 }
 $window.AddHandler([Windows.Input.Keyboard]::PreviewKeyDownEvent, $keyHandler, $true)
+# Refresh the timeline periodically and initialize taskbar thumbnail controls.
 $timer = [Windows.Threading.DispatcherTimer]::new()
 $timer.Interval = [TimeSpan]::FromMilliseconds(250)
 $timer.Add_Tick({
@@ -303,6 +382,26 @@ $timer.Add_Tick({
     }
 })
 $timer.Start()
+$window.Add_Loaded({
+    $hwnd = [System.Windows.Interop.WindowInteropHelper]::new($window).Handle
+    try {
+        [WinPlayNative]::InitTaskbar($hwnd)
+    } catch {
+        $Status.Text = "TASKBAR BUTTON ERROR: $($_.Exception.Message)"
+    }
+    $source = [System.Windows.Interop.HwndSource]::FromHwnd($hwnd)
+    $source.AddHook([System.Windows.Interop.HwndSourceHook]{
+        param($wnd, $message, $wParam, $lParam, [ref]$handled)
+        if ($message -eq 0x111 -and
+            (($wParam.ToInt64() -band 0xFFFF) -eq 1) -and
+            ((($wParam.ToInt64() -shr 16) -band 0xFFFF) -eq 0x1800)) {
+            Toggle-Play
+            $handled = $true
+        }
+        [IntPtr]::Zero
+    })
+})
+# Release playback and system resources when the window closes.
 $window.Add_Closed({
     [Windows.Input.Mouse]::OverrideCursor = $null
     $timer.Stop()
