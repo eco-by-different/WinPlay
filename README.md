@@ -60,10 +60,10 @@ Version 1.1
 - Autoplay on Load: Media files now start playing immediately upon being opened or dragged into the player.
 - Dynamic Window Title: The window title bar now automatically updates to display the currently loaded file name (e.g., filename.mp4 - WinPlay).
 - Supports media files passed as command-line arguments, enabling playback through the Windows Open with menu.
-  
+###
 - Single-File Enforcement: Restricted file selection (Multiselect = $false) and drag-and-drop operations strictly to a single media file at a time, displaying clear status messages (DROP ONE FILE AT A TIME., FOLDERS CANNOT BE OPENED...) for invalid drops.
 - Centralized Path Validation: Added directory and file-existence checks inside Open-Media to prevent playback errors on invalid paths.
-
+###
 - Status Bar Styling: Standardized status messages to uppercase for cleaner visual consistency (PLAYING., PAUSED., STOPPED.).
 - Code Readability: Added structured inline comments throughout the script to document Win32/COM interop, UI bindings, and event handlers.
 - Duration Formatting: Refined time-formatting logic for videos exceeding one hour.
