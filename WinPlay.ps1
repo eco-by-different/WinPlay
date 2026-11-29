@@ -85,7 +85,7 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <Setter TargetName="ButtonBorder" Property="Background" Value="#1476D4"/>
 <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#76B7F2"/>
 </Trigger>
-<Trigger Property="Tag" Value="True">
+<Trigger Property="Tag" Value="Muted">
 <Setter TargetName="ButtonBorder" Property="Background" Value="#8A2E2E"/>
 </Trigger>
 </ControlTemplate.Triggers>
@@ -171,7 +171,7 @@ function Update-Volume([double]$value) {
     $VolumePercent.Text = "$percent%"
     $MuteButton.ToolTip = if ($muted) { "Unmute" } else { "Mute" }
     $MuteButton.Content = if ($muted) { 'UNMUTE' } else { 'MUTE' }
-    $MuteButton.Tag = $muted
+    $MuteButton.Tag = if ($muted) { 'Muted' } else { $null }
 }
 # Open media and provide playback, seeking, mute, and fullscreen actions.
 function Open-Media([string]$path) {
