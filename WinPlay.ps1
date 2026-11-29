@@ -120,15 +120,17 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <ColumnDefinition Width="Auto"/>
 <ColumnDefinition Width="*"/>
 <ColumnDefinition Width="Auto"/>
+<ColumnDefinition Width="Auto"/>
 <ColumnDefinition Width="110"/>
-<ColumnDefinition Width="110"/>
+<ColumnDefinition Width="48"/>
 </Grid.ColumnDefinitions>
 <Button x:Name="OpenButton" Content="OPEN"/>
 <Button x:Name="PlayButton" Grid.Column="1" Content="PLAY"/>
 <Button x:Name="StopButton" Grid.Column="2" Content="STOP"/>
 <Button x:Name="MuteButton" Grid.Column="4" Content="MUTE" MinWidth="48" Margin="8,0,6,0" ToolTip="Mute"/>
 <TextBlock Grid.Column="5" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
-<Slider x:Name="Volume" Grid.Column="6" Minimum="0" Maximum="1" Value="0.30" SmallChange="0.02" LargeChange="0.10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
+<Slider x:Name="Volume" Grid.Column="6" Orientation="Horizontal" Minimum="0" Maximum="100" Value="30" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
+<TextBlock x:Name="VolumePercent" Grid.Column="7" Text="30%" Margin="4,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#B8C4D8"/>
 </Grid>
 <TextBlock x:Name="Status" Grid.Row="3" Text="Ready. Drop a file or click Open." Foreground="#B8C4D8" FontStyle="Italic" Margin="2,10,0,0"/>
 </Grid>
@@ -138,11 +140,11 @@ $reader = [System.Xml.XmlNodeReader]::new($xaml)
 $window = [Windows.Markup.XamlReader]::Load($reader)
 $reader.Close()
 # Resolve named XAML controls and initialize shared playback state.
-'Root','VideoBorder','Player','DropHint','TimelinePanel','Timeline','CurrentTime','TotalTime','Controls','OpenButton','PlayButton','StopButton','MuteButton','Volume','Status' | ForEach-Object {
+'Root','VideoBorder','Player','DropHint','TimelinePanel','Timeline','CurrentTime','TotalTime','Controls','OpenButton','PlayButton','StopButton','MuteButton','Volume','VolumePercent','Status' | ForEach-Object {
     Set-Variable -Name $_ -Value $window.FindName($_)
 }
 $state = @{ Loaded=$false; Playing=$false; Seeking=$false; Fullscreen=$false
-    OldState=$null; LastVolume=0.30 }
+    OldState=$null; LastVolume=30 }
 # Format media times and synchronize the visible playback and volume state.
 function Format-Time([TimeSpan]$time) {
     if ($time.TotalHours -ge 1) { '{0}:{1:00}:{2:00}' -f ($time.Days * 24 + $time.Hours), $time.Minutes, $time.Seconds }
@@ -155,13 +157,14 @@ function Set-Playing([bool]$value) {
     [WinPlayNative]::KeepAwake($value)
 }
 function Update-Volume([double]$value) {
-    $Player.Volume = $value
-    if ($value -gt 0) { $state.LastVolume = $value }
-    $percent = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, $value)) * 100)
-    $Volume.ToolTip = "Volume: $percent%"
-    $MuteButton.ToolTip = if ($percent -eq 0) { "Unmute" } else { "Mute" }
-    $MuteButton.Content = if ($percent -eq 0) { 'MUTE/X' } else { 'MUTE' }
-    $MuteButton.Background = if ($percent -eq 0) { '#8A2E2E' } else { '#202530' }
+    $percent = [int][Math]::Round([Math]::Max(0, [Math]::Min(100, $value)))
+    $Player.Volume = $percent / 100.0
+    if ($percent -gt 0) { $state.LastVolume = $percent }
+    $muted = $percent -eq 0
+    $VolumePercent.Text = "$percent%"
+    $MuteButton.ToolTip = if ($muted) { "Unmute" } else { "Mute" }
+    $MuteButton.Content = if ($muted) { 'MUTE/X' } else { 'MUTE' }
+    $MuteButton.Background = if ($muted) { '#8A2E2E' } else { '#202530' }
 }
 # Open media and provide playback, seeking, mute, and fullscreen actions.
 function Open-Media([string]$path) {
@@ -280,7 +283,10 @@ $PlayButton.Add_Click({ Toggle-Play })
 $StopButton.Add_Click({ Stop-Media })
 $MuteButton.Add_Click({ Toggle-Mute })
 Update-Volume $Volume.Value
-$Volume.Add_ValueChanged({ Update-Volume $Volume.Value })
+$Volume.Add_ValueChanged({
+    param($sender, $e)
+    Update-Volume ([double]$e.NewValue)
+})
 $Root.Add_PreviewDragOver({
     param($sender, $e)
     $e.Effects = if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { 'Copy' } else { 'None' }
@@ -353,8 +359,8 @@ $keyHandler = [Windows.Input.KeyEventHandler]{
         Space { Toggle-Play }
         Left  { Seek-By -5 }
         Right { Seek-By 5 }
-        Up    { $Volume.Value = [Math]::Min(1.0, $Volume.Value + 0.02) }
-        Down  { $Volume.Value = [Math]::Max(0.0, $Volume.Value - 0.02) }
+        Up    { $Volume.Value = [Math]::Min(100, $Volume.Value + 2) }
+        Down  { $Volume.Value = [Math]::Max(0, $Volume.Value - 2) }
         M     { Toggle-Mute }
         F11   { Toggle-Fullscreen }
         Escape {
