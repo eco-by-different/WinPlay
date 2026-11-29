@@ -56,7 +56,7 @@ Open a media file using the **OPEN** button or simply drag and drop it into the 
 Version 1.1
 
 - Taskbar Thumbnail Toolbar: Added Windows taskbar integration (ITaskbarList3) featuring a dynamic Play/Pause button directly in the window preview, complete with custom vector-drawn icons and live state tooltips.
-- Dedicated Mute Control: Added a MUTE button to the main control bar with visual feedback (changes text to MUTE/X and highlights in red when muted) and dynamic volume percentage tooltips.
+- Dedicated Mute Control: Added a MUTE button to the main control bar with visual feedback (red MUTE when muted) and dynamic volume percentage tooltips.
 - Autoplay on Load: Media files now start playing immediately upon being opened or dragged into the player.
 - Dynamic Window Title: The window title bar now automatically updates to display the currently loaded file name (e.g., filename.mp4 - WinPlay).
 
