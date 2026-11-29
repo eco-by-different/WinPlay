@@ -1,3 +1,4 @@
+$startupPath = if ($args.Count -gt 0) { $args[0] } else { $null }
 # Load WPF and drawing assemblies used by the interface and taskbar icons.
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 Add-Type -AssemblyName System.Drawing
@@ -84,7 +85,7 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <Setter TargetName="ButtonBorder" Property="Background" Value="#1476D4"/>
 <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#76B7F2"/>
 </Trigger>
-<Trigger Property="Tag" Value="Muted">
+<Trigger Property="Tag" Value="True">
 <Setter TargetName="ButtonBorder" Property="Background" Value="#8A2E2E"/>
 </Trigger>
 </ControlTemplate.Triggers>
@@ -170,7 +171,7 @@ function Update-Volume([double]$value) {
     $VolumePercent.Text = "$percent%"
     $MuteButton.ToolTip = if ($muted) { "Unmute" } else { "Mute" }
     $MuteButton.Content = if ($muted) { 'UNMUTE' } else { 'MUTE' }
-    $MuteButton.Tag = if ($muted) { 'Muted' } else { $null }
+    $MuteButton.Tag = $muted
 }
 # Open media and provide playback, seeking, mute, and fullscreen actions.
 function Open-Media([string]$path) {
@@ -412,6 +413,7 @@ $window.Add_Loaded({
         }
         [IntPtr]::Zero
     })
+    if ($startupPath) { Open-Media $startupPath }
 })
 # Release playback and system resources when the window closes.
 $window.Add_Closed({
