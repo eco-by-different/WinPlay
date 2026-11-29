@@ -51,6 +51,22 @@ The underlying PowerShell script is clean. If your system blocks the `.exe`, you
 
 Open a media file using the **OPEN** button or simply drag and drop it into the WinPlay window.
 
+## Changelog ##
+
+Version 1.1
+
+- Taskbar Thumbnail Toolbar: Added Windows taskbar integration (ITaskbarList3) featuring a dynamic Play/Pause button directly in the window preview, complete with custom vector-drawn icons and live state tooltips.
+- Dedicated Mute Control: Added a MUTE button to the main control bar with visual feedback (changes text to MUTE/X and highlights in red when muted) and dynamic volume percentage tooltips.
+- Autoplay on Load: Media files now start playing immediately upon being opened or dragged into the player.
+- Dynamic Window Title: The window title bar now automatically updates to display the currently loaded file name (e.g., filename.mp4 - WinPlay).
+
+- Single-File Enforcement: Restricted file selection (Multiselect = $false) and drag-and-drop operations strictly to a single media file at a time, displaying clear status messages (DROP ONE FILE AT A TIME., FOLDERS CANNOT BE OPENED...) for invalid drops.
+- Centralized Path Validation: Added directory and file-existence checks inside Open-Media to prevent playback errors on invalid paths.
+
+- Status Bar Styling: Standardized status messages to uppercase for cleaner visual consistency (PLAYING., PAUSED., STOPPED.).
+- Code Readability: Added structured inline comments throughout the script to document Win32/COM interop, UI bindings, and event handlers.
+- Duration Formatting: Refined time-formatting logic for videos exceeding one hour.
+
 ## Philosophy
 
 WinPlay does not bundle its own playback engine. It provides a minimal interface for the multimedia capabilities already available in Windows.
