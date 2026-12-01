@@ -163,6 +163,10 @@ function Set-Playing([bool]$value) {
     [WinPlayNative]::SetTaskbarState($value)
     [WinPlayNative]::KeepAwake($value)
 }
+function Reset-Timeline {
+    $Timeline.Value = 0
+    $CurrentTime.Text = '00:00'
+}
 function Update-Volume([double]$value) {
     $percent = [int][Math]::Round([Math]::Max(0, [Math]::Min(100, $value)))
     $Player.Volume = $percent / 100.0
@@ -190,9 +194,9 @@ function Open-Media([string]$path) {
         $Player.Source = $null
         Set-Playing $false
         $state.Loaded = $false
-        $Timeline.Value = 0
+        Reset-Timeline
         $Timeline.Maximum = 1
-        $CurrentTime.Text = $TotalTime.Text = '00:00'
+        $TotalTime.Text = '00:00'
         $DropHint.Visibility = 'Visible'
         $DropHint.Text = 'LOADING...'
         $fileName = [IO.Path]::GetFileName($path)
@@ -227,8 +231,7 @@ function Stop-Media {
     if (-not $state.Loaded) { return }
     $Player.Stop()
     $Player.Position = [TimeSpan]::Zero
-    $Timeline.Value = 0
-    $CurrentTime.Text = '00:00'
+    Reset-Timeline
     Set-Playing $false
     $Status.Text = 'STOPPED.'
 }
@@ -332,8 +335,7 @@ $Player.Add_MediaOpened({
 })
 $Player.Add_MediaEnded({
     $Player.Stop()
-    $Timeline.Value = 0
-    $CurrentTime.Text = '00:00'
+    Reset-Timeline
     Set-Playing $false
     $Status.Text = 'FINISHED.'
 })
