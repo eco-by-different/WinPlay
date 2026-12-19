@@ -50,7 +50,7 @@ The underlying PowerShell script is clean. If your system blocks the `.exe`, you
 
 ## Usage
 
-Open a media file using the **OPEN** button or simply drag and drop it into the WinPlay window.
+Open a media file using the **OPEN** button or simply drag and drop it into the WinPlay window or icon.
 
 ## Changelog ##
 
