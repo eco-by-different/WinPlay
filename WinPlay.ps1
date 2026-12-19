@@ -139,8 +139,8 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <Button x:Name="OpenButton" Content="OPEN" Width="76"/>
 <Button x:Name="PlayButton" Grid.Column="1" Content="PLAY" Width="76"/>
 <Button x:Name="StopButton" Grid.Column="2" Content="STOP" Width="76"/>
-<Button x:Name="RepeatButton" Grid.Column="4" Content="REPEAT" Width="76" Margin="0,0,8,0" ToolTip="Repeat off"/>
-<Button x:Name="MuteButton" Grid.Column="5" Content="MUTE" Width="76" Margin="8,0,6,0" ToolTip="Mute"/>
+<Button x:Name="RepeatButton" Grid.Column="4" Content="REPEAT" Width="76" Margin="0,0,8,0"/>
+<Button x:Name="MuteButton" Grid.Column="5" Content="MUTE" Width="76" Margin="8,0,6,0"/>
 <TextBlock Grid.Column="6" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
 <Slider x:Name="Volume" Grid.Column="7" Orientation="Horizontal" Minimum="0" Maximum="100" Value="30" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
 <TextBlock x:Name="VolumePercent" Grid.Column="8" Text="30%" Margin="4,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#B8C4D8"/>
@@ -179,7 +179,6 @@ function Update-Volume([double]$value) {
     if ($percent -gt 0) { $state.LastVolume = $percent }
     $muted = $percent -eq 0
     $VolumePercent.Text = "$percent%"
-    $MuteButton.ToolTip = if ($muted) { "Unmute" } else { "Mute" }
     $MuteButton.Content = if ($muted) { 'UNMUTE' } else { 'MUTE' }
     $MuteButton.Tag = if ($muted) { 'Muted' } else { $null }
 }
@@ -255,7 +254,6 @@ function Seek-By([double]$seconds) {
 function Toggle-Repeat {
     $state.Repeat = -not $state.Repeat
     $RepeatButton.Tag = if ($state.Repeat) { 'RepeatOn' } else { $null }
-    $RepeatButton.ToolTip = if ($state.Repeat) { 'Repeat on' } else { 'Repeat off' }
     $Status.Text = if ($state.Repeat) { 'REPEAT ON.' } else { 'REPEAT OFF.' }
 }
 function Toggle-Mute {
