@@ -21,7 +21,7 @@ The underlying PowerShell script is clean. If your system blocks the `.exe`, you
 
 - Video and audio playback
 - Drag and drop
-- Play, pause, and stop
+- Play, pause, stop and repeat
 - Seek bar with playback time
 - Volume control and mute
 - Fullscreen mode
@@ -36,6 +36,7 @@ The underlying PowerShell script is clean. If your system blocks the `.exe`, you
 - `Space` – Play / Pause
 - `Left` / `Right` – Seek 5 seconds
 - `Up` / `Down` – Adjust volume
+- `R` – Repeat
 - `M` – Mute
 - `F11` – Fullscreen
 - `Esc` – Exit fullscreen
@@ -52,6 +53,14 @@ The underlying PowerShell script is clean. If your system blocks the `.exe`, you
 Open a media file using the **OPEN** button or simply drag and drop it into the WinPlay window.
 
 ## Changelog ##
+
+Version 1.2
+
+A small feature, polish & stability update:
+
+- Playback loop: Added a Repeat button and R shortcut to automatically replay media.
+- UI polish: Unified all control buttons to 76px width and added subtle color highlights for active Repeat (green) and Mute (red) states.
+- Stability fixes: Improved file name handling on load, more accurate volume memory when unmuting, and cleaner resource cleanup on exit.
 
 Version 1.1
 
