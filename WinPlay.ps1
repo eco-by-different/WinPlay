@@ -59,7 +59,7 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 [WinPlayNative]::HideConsole()
 # Define the player window, styling, video surface, timeline, and controls.
 [xml]$xaml = @'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WinPlay 1.1 - powered by Windows" Width="760" Height="500" MinWidth="520" MinHeight="340" WindowStartupLocation="CenterScreen" Background="#0B0E13" Foreground="#F2F2F2" FontFamily="Segoe UI" FontSize="12">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WinPlay 1.2 - powered by Windows" Width="760" Height="500" MinWidth="520" MinHeight="340" WindowStartupLocation="CenterScreen" Background="#0B0E13" Foreground="#F2F2F2" FontFamily="Segoe UI" FontSize="12">
 <Window.Resources>
 <Style TargetType="Button">
 <Setter Property="Foreground" Value="#F2F2F2"/>
@@ -68,7 +68,6 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <Setter Property="BorderThickness" Value="1"/>
 <Setter Property="Padding" Value="14,6"/>
 <Setter Property="Margin" Value="0,0,6,0"/>
-<Setter Property="MinWidth" Value="86"/>
 <Setter Property="Cursor" Value="Hand"/>
 <Setter Property="Template">
 <Setter.Value>
@@ -87,6 +86,11 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 </Trigger>
 <Trigger Property="Tag" Value="Muted">
 <Setter TargetName="ButtonBorder" Property="Background" Value="#8A2E2E"/>
+<Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#C85A5A"/>
+</Trigger>
+<Trigger Property="Tag" Value="RepeatOn">
+<Setter TargetName="ButtonBorder" Property="Background" Value="#2A6F4E"/>
+<Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#5AC28A"/>
 </Trigger>
 </ControlTemplate.Triggers>
 </ControlTemplate>
@@ -128,16 +132,18 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <ColumnDefinition Width="*"/>
 <ColumnDefinition Width="Auto"/>
 <ColumnDefinition Width="Auto"/>
+<ColumnDefinition Width="Auto"/>
 <ColumnDefinition Width="110"/>
 <ColumnDefinition Width="48"/>
 </Grid.ColumnDefinitions>
-<Button x:Name="OpenButton" Content="OPEN"/>
-<Button x:Name="PlayButton" Grid.Column="1" Content="PLAY"/>
-<Button x:Name="StopButton" Grid.Column="2" Content="STOP"/>
-<Button x:Name="MuteButton" Grid.Column="4" Content="MUTE" Width="76" Margin="8,0,6,0" ToolTip="Mute"/>
-<TextBlock Grid.Column="5" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
-<Slider x:Name="Volume" Grid.Column="6" Orientation="Horizontal" Minimum="0" Maximum="100" Value="30" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
-<TextBlock x:Name="VolumePercent" Grid.Column="7" Text="30%" Margin="4,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#B8C4D8"/>
+<Button x:Name="OpenButton" Content="OPEN" Width="76"/>
+<Button x:Name="PlayButton" Grid.Column="1" Content="PLAY" Width="76"/>
+<Button x:Name="StopButton" Grid.Column="2" Content="STOP" Width="76"/>
+<Button x:Name="RepeatButton" Grid.Column="4" Content="REPEAT" Width="76" Margin="0,0,8,0" ToolTip="Repeat off"/>
+<Button x:Name="MuteButton" Grid.Column="5" Content="MUTE" Width="76" Margin="8,0,6,0" ToolTip="Mute"/>
+<TextBlock Grid.Column="6" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
+<Slider x:Name="Volume" Grid.Column="7" Orientation="Horizontal" Minimum="0" Maximum="100" Value="30" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
+<TextBlock x:Name="VolumePercent" Grid.Column="8" Text="30%" Margin="4,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#B8C4D8"/>
 </Grid>
 <TextBlock x:Name="Status" Grid.Row="3" Text="Ready. Drop a file or click Open." Foreground="#B8C4D8" FontStyle="Italic" Margin="2,10,0,0"/>
 </Grid>
@@ -147,10 +153,10 @@ $reader = [System.Xml.XmlNodeReader]::new($xaml)
 $window = [Windows.Markup.XamlReader]::Load($reader)
 $reader.Close()
 # Resolve named XAML controls and initialize shared playback state.
-'Root','VideoBorder','Player','DropHint','TimelinePanel','Timeline','CurrentTime','TotalTime','Controls','OpenButton','PlayButton','StopButton','MuteButton','Volume','VolumePercent','Status' | ForEach-Object {
+'Root','VideoBorder','Player','DropHint','TimelinePanel','Timeline','CurrentTime','TotalTime','Controls','OpenButton','PlayButton','StopButton','RepeatButton','MuteButton','Volume','VolumePercent','Status' | ForEach-Object {
     Set-Variable -Name $_ -Value $window.FindName($_)
 }
-$state = @{ Loaded=$false; Playing=$false; Seeking=$false; Fullscreen=$false
+$state = @{ Loaded=$false; Playing=$false; Seeking=$false; Fullscreen=$false; Repeat=$false
     OldState=$null; LastVolume=30 }
 # Format media times and synchronize the visible playback and volume state.
 function Format-Time([TimeSpan]$time) {
@@ -209,7 +215,7 @@ function Open-Media([string]$path) {
     catch {
         $state.Loaded = $false
         $DropHint.Text = 'DROP MEDIA HERE'
-        $window.Title = 'WinPlay 1.1 - powered by Windows'
+        $window.Title = 'WinPlay 1.2 - powered by Windows'
         $Status.Text = 'UNABLE TO OPEN THE SELECTED FILE.'
     }
 }
@@ -246,9 +252,15 @@ function Seek-By([double]$seconds) {
     if (-not $state.Loaded) { return }
     Set-MediaPosition ($Player.Position.TotalSeconds + $seconds)
 }
+function Toggle-Repeat {
+    $state.Repeat = -not $state.Repeat
+    $RepeatButton.Tag = if ($state.Repeat) { 'RepeatOn' } else { $null }
+    $RepeatButton.ToolTip = if ($state.Repeat) { 'Repeat on' } else { 'Repeat off' }
+    $Status.Text = if ($state.Repeat) { 'REPEAT ON.' } else { 'REPEAT OFF.' }
+}
 function Toggle-Mute {
     if ($Volume.Value -gt 0) {
-        $state.LastVolume = $Volume.Value
+        $state.LastVolume = [int][Math]::Round($Volume.Value)
         $Volume.Value = 0
     } else {
         $Volume.Value = $state.LastVolume
@@ -291,6 +303,7 @@ function Show-OpenDialog {
 $OpenButton.Add_Click({ Show-OpenDialog })
 $PlayButton.Add_Click({ Toggle-Play })
 $StopButton.Add_Click({ Stop-Media })
+$RepeatButton.Add_Click({ Toggle-Repeat })
 $MuteButton.Add_Click({ Toggle-Mute })
 Update-Volume $Volume.Value
 $Volume.Add_ValueChanged({
@@ -317,7 +330,9 @@ $Player.Add_MediaOpened({
     $state.Seeking = $false
     Set-Playing $true
     $hasVideo = $Player.NaturalVideoWidth -gt 0 -and $Player.NaturalVideoHeight -gt 0
-    $fileName = [IO.Path]::GetFileName($Player.Source.LocalPath)
+    $fileName = if ($null -ne $Player.Source -and $Player.Source.IsFile) {
+        [IO.Path]::GetFileName($Player.Source.LocalPath)
+    } else { 'Media' }
     $window.Title = "$fileName - WinPlay"
     if ($hasVideo) {
         $DropHint.Visibility = 'Collapsed'
@@ -334,10 +349,18 @@ $Player.Add_MediaOpened({
     $Status.Text = 'PLAYING.'
 })
 $Player.Add_MediaEnded({
-    $Player.Stop()
-    Reset-Timeline
-    Set-Playing $false
-    $Status.Text = 'FINISHED.'
+    if ($state.Repeat) {
+        $Player.Stop()
+        $Player.Position = [TimeSpan]::Zero
+        $Player.Play()
+        Set-Playing $true
+        $Status.Text = 'REPEATING.'
+    } else {
+        $Player.Stop()
+        Reset-Timeline
+        Set-Playing $false
+        $Status.Text = 'FINISHED.'
+    }
 })
 $Player.Add_MediaFailed({
     param($sender, $e)
@@ -345,7 +368,7 @@ $Player.Add_MediaFailed({
     Set-Playing $false
     $DropHint.Text = 'DROP MEDIA HERE'
     $DropHint.Visibility = 'Visible'
-    $window.Title = 'WinPlay 1.1 - powered by Windows'
+    $window.Title = 'WinPlay 1.2 - powered by Windows'
     $Status.Text = "WINDOWS COULD NOT PLAY THIS MEDIA: $($e.ErrorException.Message)"
 })
 # Wire seeking, fullscreen gestures, and keyboard shortcuts.
@@ -371,6 +394,7 @@ $keyHandler = [Windows.Input.KeyEventHandler]{
         Up    { $Volume.Value = [Math]::Min(100, $Volume.Value + 2) }
         Down  { $Volume.Value = [Math]::Max(0, $Volume.Value - 2) }
         M     { Toggle-Mute }
+        R     { Toggle-Repeat }
         F11   { Toggle-Fullscreen }
         Escape {
             if (-not $state.Fullscreen) { return }
@@ -405,7 +429,8 @@ $window.Add_Loaded({
         $Status.Text = "TASKBAR BUTTON ERROR: $($_.Exception.Message)"
     }
     $source = [System.Windows.Interop.HwndSource]::FromHwnd($hwnd)
-    $source.AddHook([System.Windows.Interop.HwndSourceHook]{
+    $script:winPlaySource = $source
+    $script:winPlayHook = [System.Windows.Interop.HwndSourceHook]{
         param($wnd, $message, $wParam, $lParam, [ref]$handled)
         if ($message -eq 0x111 -and
             (($wParam.ToInt64() -band 0xFFFF) -eq 1) -and
@@ -414,13 +439,17 @@ $window.Add_Loaded({
             $handled = $true
         }
         [IntPtr]::Zero
-    })
+    }
+    $source.AddHook($script:winPlayHook)
     if ($startupPath) { Open-Media $startupPath }
 })
 # Release playback and system resources when the window closes.
 $window.Add_Closed({
     [Windows.Input.Mouse]::OverrideCursor = $null
     $timer.Stop()
+    if ($null -ne $script:winPlaySource -and $null -ne $script:winPlayHook) {
+        [void]$script:winPlaySource.RemoveHook($script:winPlayHook)
+    }
     $Player.Close()
     [WinPlayNative]::KeepAwake($false)
     [WinPlayNative]::ReleaseTaskbar()
