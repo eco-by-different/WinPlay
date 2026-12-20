@@ -62,6 +62,7 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WinPlay 1.2 - powered by Windows" Width="760" Height="500" MinWidth="520" MinHeight="340" WindowStartupLocation="CenterScreen" Background="#0B0E13" Foreground="#F2F2F2" FontFamily="Segoe UI" FontSize="12">
 <Window.Resources>
 <Style TargetType="Button">
+<Setter Property="Width" Value="76"/>
 <Setter Property="Foreground" Value="#F2F2F2"/>
 <Setter Property="Background" Value="#202530"/>
 <Setter Property="BorderBrush" Value="#566174"/>
@@ -136,11 +137,11 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <ColumnDefinition Width="110"/>
 <ColumnDefinition Width="48"/>
 </Grid.ColumnDefinitions>
-<Button x:Name="OpenButton" Content="OPEN" Width="76"/>
-<Button x:Name="PlayButton" Grid.Column="1" Content="PLAY" Width="76"/>
-<Button x:Name="StopButton" Grid.Column="2" Content="STOP" Width="76"/>
-<Button x:Name="RepeatButton" Grid.Column="4" Content="REPEAT" Width="76" Margin="0,0,8,0"/>
-<Button x:Name="MuteButton" Grid.Column="5" Content="MUTE" Width="76" Margin="8,0,6,0"/>
+<Button x:Name="OpenButton" Content="OPEN"/>
+<Button x:Name="PlayButton" Grid.Column="1" Content="PLAY"/>
+<Button x:Name="StopButton" Grid.Column="2" Content="STOP"/>
+<Button x:Name="RepeatButton" Grid.Column="4" Content="REPEAT" Margin="0,0,8,0"/>
+<Button x:Name="MuteButton" Grid.Column="5" Content="MUTE" Margin="8,0,6,0"/>
 <TextBlock Grid.Column="6" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
 <Slider x:Name="Volume" Grid.Column="7" Orientation="Horizontal" Minimum="0" Maximum="100" Value="30" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
 <TextBlock x:Name="VolumePercent" Grid.Column="8" Text="30%" Margin="4,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#B8C4D8"/>
@@ -172,6 +173,11 @@ function Set-Playing([bool]$value) {
 function Reset-Timeline {
     $Timeline.Value = 0
     $CurrentTime.Text = '00:00'
+}
+function Reset-PlayerUI {
+    $DropHint.Text = 'DROP MEDIA HERE'
+    $DropHint.Visibility = 'Visible'
+    $window.Title = 'WinPlay 1.2 - powered by Windows'
 }
 function Update-Volume([double]$value) {
     $percent = [int][Math]::Round([Math]::Max(0, [Math]::Min(100, $value)))
@@ -213,8 +219,7 @@ function Open-Media([string]$path) {
     }
     catch {
         $state.Loaded = $false
-        $DropHint.Text = 'DROP MEDIA HERE'
-        $window.Title = 'WinPlay 1.2 - powered by Windows'
+        Reset-PlayerUI
         $Status.Text = 'UNABLE TO OPEN THE SELECTED FILE.'
     }
 }
@@ -364,9 +369,7 @@ $Player.Add_MediaFailed({
     param($sender, $e)
     $state.Loaded = $false
     Set-Playing $false
-    $DropHint.Text = 'DROP MEDIA HERE'
-    $DropHint.Visibility = 'Visible'
-    $window.Title = 'WinPlay 1.2 - powered by Windows'
+    Reset-PlayerUI
     $Status.Text = "WINDOWS COULD NOT PLAY THIS MEDIA: $($e.ErrorException.Message)"
 })
 # Wire seeking, fullscreen gestures, and keyboard shortcuts.
