@@ -66,11 +66,11 @@ Open a media file using the **OPEN** button, via Windows **Open with**, or simpl
 
 A usability, fullscreen UX & bugfix update:
 
-- **Mouse Controls:** Added single-click on the video surface to toggle Play/Pause (respecting system double-click timing) and mouse wheel scrolling anywhere in the window to adjust volume in 5% steps.
-- **Fullscreen UX & OSD:** Mouse cursor now automatically hides after 2.5 seconds of inactivity in fullscreen mode and reappears on movement. Added a translucent top-right OSD overlay showing volume and mute changes.
-- **Smooth Seeking:** Dragging the timeline slider now updates the time preview smoothly without stuttering, seeking once the mouse button is released.
-- **Improved Mute Logic:** Switched to native `IsMuted` state so muting preserves the current volume slider position instead of dropping it to 0%.
-- **Bug Fixes & Resource Safety:** Fixed the Windows Taskbar thumbnail button click handler (`$handled.Value`) and added explicit `DestroyIcon` cleanup to prevent native GDI handle leaks.
+- Mouse Controls: Added instant single-click on the video surface to toggle Play/Pause (with zero delay) and mouse wheel scrolling anywhere in the window to adjust volume in 5% steps. Fullscreen toggling (via double-click or F11) is restricted to video files.
+- Fullscreen UX & OSD: Mouse cursor now automatically hides after 2.5 seconds of inactivity in fullscreen mode and reappears on movement. Added a translucent top-right OSD overlay showing volume and mute changes.
+- Smooth Seeking: Dragging the timeline slider now updates the time preview smoothly without stuttering, seeking once the mouse button is released.
+- Improved Mute Logic: Switched to native IsMuted state so muting preserves the current volume slider position instead of dropping it to 0%.
+- Bug Fixes & Resource Safety: Fixed the Windows Taskbar thumbnail button click handler ($handled.Value) and added explicit DestroyIcon cleanup to prevent native GDI handle leaks.
 
 ### Version 1.2
 
