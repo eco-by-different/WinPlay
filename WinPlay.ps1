@@ -1,18 +1,19 @@
-$startupPath = if ($args.Count -gt 0) { $args[0] } else { $null }
-# Load WPF and drawing assemblies used by the interface and taskbar icons.
+﻿$startupPath = if ($args.Count -gt 0) { $args[0] } else { $null }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 Add-Type -AssemblyName System.Drawing
-# Define the small Win32 and COM bridge for power-state control and taskbar buttons.
+
 $native = @'
 using System;using System.Drawing;using System.Drawing.Drawing2D;using System.Runtime.InteropServices;
 public static class WinPlayNative{
 [DllImport("kernel32.dll")]static extern IntPtr GetConsoleWindow();
 [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int n);
 [DllImport("kernel32.dll")]static extern uint SetThreadExecutionState(uint f);
+[DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr hIcon);
+[DllImport("user32.dll")]static extern uint GetDoubleClickTime();
+public static uint DoubleClickTime(){return GetDoubleClickTime();}
 public static void HideConsole(){var h=GetConsoleWindow();if(h!=IntPtr.Zero)ShowWindow(h,0);}
 public static void KeepAwake(bool a){SetThreadExecutionState(a?0x80000003u:0x80000000u);}
 
-// Native structure and COM interface for the Windows taskbar thumbnail toolbar.
 [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
 public struct ThumbButton{
 public uint dwMask;public uint iId;public uint iBitmap;public IntPtr hIcon;
@@ -30,45 +31,50 @@ void ThumbBarUpdateButtons(IntPtr h,uint c,[In,MarshalAs(UnmanagedType.LPArray,S
 void ThumbBarSetImageList(IntPtr h,IntPtr himl);void SetOverlayIcon(IntPtr h,IntPtr icon,[MarshalAs(UnmanagedType.LPWStr)]string tip);
 void SetThumbnailTooltip(IntPtr h,[MarshalAs(UnmanagedType.LPWStr)]string tip);void SetThumbnailClip(IntPtr h,ref IntPtr clip);
 }
-// Build the toolbar icons and keep their handles alive for the window lifetime.
-static ITaskbarList3 taskbar;static IntPtr taskbarHwnd=IntPtr.Zero;static Icon playIcon;static Icon pauseIcon;
-static Icon MakeIcon(bool playing){
-Bitmap bmp=new Bitmap(32,32,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+static ITaskbarList3 taskbar;static IntPtr taskbarHwnd=IntPtr.Zero;static Icon playIcon;static Icon pauseIcon;static IntPtr playHicon=IntPtr.Zero;static IntPtr pauseHicon=IntPtr.Zero;
+static Icon MakeIcon(bool playing,out IntPtr hIcon){
+hIcon=IntPtr.Zero;
+using(Bitmap bmp=new Bitmap(32,32,System.Drawing.Imaging.PixelFormat.Format32bppArgb)){
 using(Graphics g=Graphics.FromImage(bmp)){g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Color.Transparent);
 using(SolidBrush brush=new SolidBrush(Color.White)){if(playing){g.FillRectangle(brush,8,7,6,18);g.FillRectangle(brush,18,7,6,18);}else{g.FillPolygon(brush,new[]{new Point(8,6),new Point(8,26),new Point(25,16)});}}}
-Icon icon=Icon.FromHandle(bmp.GetHicon());bmp.Dispose();return icon;
+try{hIcon=bmp.GetHicon();return (Icon)Icon.FromHandle(hIcon).Clone();}
+catch{if(hIcon!=IntPtr.Zero){DestroyIcon(hIcon);hIcon=IntPtr.Zero;}throw;}
+}
 }
 static ThumbButton Button(bool playing){
 return new ThumbButton{dwMask=0x2u|0x4u|0x8u,iId=1,iBitmap=0,hIcon=(playing?pauseIcon:playIcon).Handle,
 szTip=(playing?"Pause":"Play"),dwFlags=0};
 }
 public static void InitTaskbar(IntPtr hwnd){
+try{
 Type t=Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11d0-958A-006097C9A090"),true);
 taskbar=(ITaskbarList3)Activator.CreateInstance(t);taskbar.HrInit();taskbarHwnd=hwnd;
-playIcon=MakeIcon(false);pauseIcon=MakeIcon(true);ThumbButton[] b={Button(false)};
+playIcon=MakeIcon(false,out playHicon);pauseIcon=MakeIcon(true,out pauseHicon);ThumbButton[] b={Button(false)};
 taskbar.ThumbBarAddButtons(hwnd,1,b);
+}catch{ReleaseTaskbar();throw;}
 }
 public static void SetTaskbarState(bool playing){if(taskbar==null||taskbarHwnd==IntPtr.Zero)return;
 ThumbButton[] b={Button(playing)};taskbar.ThumbBarUpdateButtons(taskbarHwnd,1,b);}
 public static void ReleaseTaskbar(){
-if(playIcon!=null){playIcon.Dispose();playIcon=null;}if(pauseIcon!=null){pauseIcon.Dispose();pauseIcon=null;}
+if(playIcon!=null){playIcon.Dispose();playIcon=null;}if(playHicon!=IntPtr.Zero){DestroyIcon(playHicon);playHicon=IntPtr.Zero;}
+if(pauseIcon!=null){pauseIcon.Dispose();pauseIcon=null;}if(pauseHicon!=IntPtr.Zero){DestroyIcon(pauseHicon);pauseHicon=IntPtr.Zero;}
 if(taskbar!=null){Marshal.FinalReleaseComObject(taskbar);taskbar=null;}taskbarHwnd=IntPtr.Zero;}
 }
 '@
 Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location)
 [WinPlayNative]::HideConsole()
-# Define the player window, styling, video surface, timeline, and controls.
+
 [xml]$xaml = @'
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WinPlay 1.2 - powered by Windows" Width="760" Height="500" MinWidth="520" MinHeight="340" WindowStartupLocation="CenterScreen" Background="#0B0E13" Foreground="#F2F2F2" FontFamily="Segoe UI" FontSize="12">
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WinPlay 1.3 - powered by Windows" Width="780" Height="500" MinWidth="560" MinHeight="340" WindowStartupLocation="CenterScreen" Background="#0B0E13" Foreground="#F2F2F2" FontFamily="Segoe UI" FontSize="12">
 <Window.Resources>
 <Style TargetType="Button">
-<Setter Property="Width" Value="76"/>
+<Setter Property="Width" Value="70"/>
 <Setter Property="Foreground" Value="#F2F2F2"/>
 <Setter Property="Background" Value="#202530"/>
 <Setter Property="BorderBrush" Value="#566174"/>
 <Setter Property="BorderThickness" Value="1"/>
-<Setter Property="Padding" Value="14,6"/>
-<Setter Property="Margin" Value="0,0,6,0"/>
+<Setter Property="Padding" Value="8,6"/>
+<Setter Property="Margin" Value="0,0,5,0"/>
 <Setter Property="Cursor" Value="Hand"/>
 <Setter Property="Template">
 <Setter.Value>
@@ -134,61 +140,128 @@ Add-Type -TypeDefinition $native -Language CSharp -ReferencedAssemblies ([System
 <ColumnDefinition Width="Auto"/>
 <ColumnDefinition Width="Auto"/>
 <ColumnDefinition Width="Auto"/>
-<ColumnDefinition Width="110"/>
-<ColumnDefinition Width="48"/>
+<ColumnDefinition Width="100"/>
+<ColumnDefinition Width="44"/>
 </Grid.ColumnDefinitions>
 <Button x:Name="OpenButton" Content="OPEN"/>
 <Button x:Name="PlayButton" Grid.Column="1" Content="PLAY"/>
 <Button x:Name="StopButton" Grid.Column="2" Content="STOP"/>
-<Button x:Name="RepeatButton" Grid.Column="4" Content="REPEAT" Margin="0,0,8,0"/>
-<Button x:Name="MuteButton" Grid.Column="5" Content="MUTE" Margin="8,0,6,0"/>
-<TextBlock Grid.Column="6" Text="VOL" Margin="8,0,8,0" VerticalAlignment="Center"/>
-<Slider x:Name="Volume" Grid.Column="7" Orientation="Horizontal" Minimum="0" Maximum="100" Value="30" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
+<Button x:Name="RepeatButton" Grid.Column="4" Content="REPEAT" Margin="0,0,6,0"/>
+<Button x:Name="MuteButton" Grid.Column="5" Content="MUTE" Margin="0,0,6,0"/>
+<TextBlock Grid.Column="6" Text="VOL" Margin="6,0,6,0" VerticalAlignment="Center"/>
+<Slider x:Name="Volume" Grid.Column="7" Orientation="Horizontal" Minimum="0" Maximum="100" Value="30" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="5" LargeChange="10" IsMoveToPointEnabled="True" VerticalAlignment="Center" Focusable="False"/>
 <TextBlock x:Name="VolumePercent" Grid.Column="8" Text="30%" Margin="4,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="#B8C4D8"/>
 </Grid>
 <TextBlock x:Name="Status" Grid.Row="3" Text="Ready. Drop a file or click Open." Foreground="#B8C4D8" FontStyle="Italic" Margin="2,10,0,0"/>
 </Grid>
 </Window>
 '@
+
 $reader = [System.Xml.XmlNodeReader]::new($xaml)
 $window = [Windows.Markup.XamlReader]::Load($reader)
 $reader.Close()
-# Resolve named XAML controls and initialize shared playback state.
+
 'Root','VideoBorder','Player','DropHint','TimelinePanel','Timeline','CurrentTime','TotalTime','Controls','OpenButton','PlayButton','StopButton','RepeatButton','MuteButton','Volume','VolumePercent','Status' | ForEach-Object {
     Set-Variable -Name $_ -Value $window.FindName($_)
 }
-$state = @{ Loaded=$false; Playing=$false; Seeking=$false; Fullscreen=$false; Repeat=$false
-    OldState=$null; LastVolume=30 }
-# Format media times and synchronize the visible playback and volume state.
+
+$brushConverter = [System.Windows.Media.BrushConverter]::new()
+$osdText = [System.Windows.Controls.TextBlock]::new()
+$osdText.Text = 'VOL 30%'
+$osdText.Foreground = $brushConverter.ConvertFromString('#F2F2F2')
+$osdText.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe UI')
+$osdText.FontSize = 14
+$osdText.FontWeight = [System.Windows.FontWeights]::SemiBold
+
+$osdBorder = [System.Windows.Controls.Border]::new()
+$osdBorder.Background = $brushConverter.ConvertFromString('#C80B0E13')
+$osdBorder.BorderBrush = $brushConverter.ConvertFromString('#566174')
+$osdBorder.BorderThickness = [System.Windows.Thickness]::new(1)
+$osdBorder.CornerRadius = [System.Windows.CornerRadius]::new(4)
+$osdBorder.Padding = [System.Windows.Thickness]::new(10, 5, 10, 5)
+$osdBorder.Child = $osdText
+
+$osdPopup = [System.Windows.Controls.Primitives.Popup]::new()
+$osdPopup.PlacementTarget = $window
+$osdPopup.Placement = [System.Windows.Controls.Primitives.PlacementMode]::Relative
+$osdPopup.AllowsTransparency = $true
+$osdPopup.StaysOpen = $true
+$osdPopup.IsHitTestVisible = $false
+$osdPopup.Child = $osdBorder
+
+$state = @{
+    Loaded=$false; Playing=$false; Seeking=$false; Fullscreen=$false; Repeat=$false
+    OldState=$null; Muted=$false
+    LastMouseMove=[DateTime]::Now; LastMousePos=[System.Windows.Point]::new(-1,-1); OsdHideAt=[DateTime]::MinValue
+}
+
+function Update-OsdPosition {
+    if (-not $state.Fullscreen -or -not $osdPopup.IsOpen) { return }
+    $osdBorder.Measure([System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity))
+    $w = if ($osdBorder.DesiredSize.Width -gt 0) { $osdBorder.DesiredSize.Width } else { 90 }
+    $osdPopup.HorizontalOffset = [Math]::Max(16, $window.ActualWidth - $w - 16)
+    $osdPopup.VerticalOffset = 16
+}
+
+function Show-Osd([string]$text) {
+    if (-not $state.Fullscreen) { return }
+    $osdText.Text = $text
+    $osdPopup.IsOpen = $true
+    Update-OsdPosition
+    $state.OsdHideAt = [DateTime]::Now.AddSeconds(1.5)
+}
+
 function Format-Time([TimeSpan]$time) {
     if ($time.TotalHours -ge 1) { '{0}:{1:00}:{2:00}' -f ($time.Days * 24 + $time.Hours), $time.Minutes, $time.Seconds }
     else { '{0:00}:{1:00}' -f $time.Minutes, $time.Seconds }
 }
+
 function Set-Playing([bool]$value) {
     $state.Playing = $value
     $PlayButton.Content = if ($value) { 'PAUSE' } else { 'PLAY' }
     [WinPlayNative]::SetTaskbarState($value)
     [WinPlayNative]::KeepAwake($value)
 }
-function Reset-Timeline {
+
+function Reset-Timeline([switch]$ClearDuration) {
     $Timeline.Value = 0
     $CurrentTime.Text = '00:00'
+    if ($ClearDuration) {
+        $Timeline.Maximum = 1
+        $TotalTime.Text = '00:00'
+    }
 }
+
 function Reset-PlayerUI {
     $DropHint.Text = 'DROP MEDIA HERE'
     $DropHint.Visibility = 'Visible'
-    $window.Title = 'WinPlay 1.2 - powered by Windows'
+    $window.Title = 'WinPlay 1.3 - powered by Windows'
 }
+
+function Update-MuteUI {
+    $MuteButton.Content = if ($state.Muted) { 'UNMUTE' } else { 'MUTE' }
+    $MuteButton.Tag = if ($state.Muted -or $Volume.Value -eq 0) { 'Muted' } else { $null }
+}
+
 function Update-Volume([double]$value) {
     $percent = [int][Math]::Round([Math]::Max(0, [Math]::Min(100, $value)))
     $Player.Volume = $percent / 100.0
-    if ($percent -gt 0) { $state.LastVolume = $percent }
-    $muted = $percent -eq 0
+    # Any direct volume change cancels explicit mute; 0% is silence, not a mute toggle.
+    $state.Muted = $false
+    $Player.IsMuted = $false
     $VolumePercent.Text = "$percent%"
-    $MuteButton.Content = if ($muted) { 'UNMUTE' } else { 'MUTE' }
-    $MuteButton.Tag = if ($muted) { 'Muted' } else { $null }
+    Update-MuteUI
 }
-# Open media and provide playback, seeking, mute, and fullscreen actions.
+
+function Adjust-Volume([int]$delta) {
+    $current = [int][Math]::Round($Volume.Value)
+    $target = [Math]::Max(0, [Math]::Min(100, $current + $delta))
+    if ($target -ne $current) {
+        $Volume.Value = $target
+        Show-Osd $(if ($target -eq 0 -or $state.Muted) { 'MUTED' } else { "VOL $target%" })
+    }
+}
+
 function Open-Media([string]$path) {
     if ([IO.Directory]::Exists($path)) {
         $Status.Text = 'FOLDERS CANNOT BE OPENED. SELECT ONE MEDIA FILE.'
@@ -205,16 +278,13 @@ function Open-Media([string]$path) {
         $Player.Source = $null
         Set-Playing $false
         $state.Loaded = $false
-        Reset-Timeline
-        $Timeline.Maximum = 1
-        $TotalTime.Text = '00:00'
+        Reset-Timeline -ClearDuration
         $DropHint.Visibility = 'Visible'
         $DropHint.Text = 'LOADING...'
         $fileName = [IO.Path]::GetFileName($path)
         $window.Title = "$fileName - WinPlay"
         $Status.Text = "LOADING: $fileName"
         $Player.Source = [Uri]::new([IO.Path]::GetFullPath($path), [UriKind]::Absolute)
-        # Start playback as soon as the media source is assigned.
         $Player.Play()
     }
     catch {
@@ -223,6 +293,7 @@ function Open-Media([string]$path) {
         $Status.Text = 'UNABLE TO OPEN THE SELECTED FILE.'
     }
 }
+
 function Toggle-Play {
     if (-not $state.Loaded) { return }
     if ($state.Playing) {
@@ -237,6 +308,7 @@ function Toggle-Play {
         $Status.Text = 'PLAYING.'
     }
 }
+
 function Stop-Media {
     if (-not $state.Loaded) { return }
     $Player.Stop()
@@ -245,30 +317,39 @@ function Stop-Media {
     Set-Playing $false
     $Status.Text = 'STOPPED.'
 }
+
 function Set-MediaPosition([double]$seconds) {
     if (-not $state.Loaded) { return }
     $target = [Math]::Max(0, [Math]::Min($Timeline.Maximum, $seconds))
     $Player.Position = [TimeSpan]::FromSeconds($target)
-    $Timeline.Value = $target
+    if (-not $state.Seeking) { $Timeline.Value = $target }
     $CurrentTime.Text = Format-Time $Player.Position
 }
+
 function Seek-By([double]$seconds) {
     if (-not $state.Loaded) { return }
     Set-MediaPosition ($Player.Position.TotalSeconds + $seconds)
 }
+
 function Toggle-Repeat {
     $state.Repeat = -not $state.Repeat
     $RepeatButton.Tag = if ($state.Repeat) { 'RepeatOn' } else { $null }
     $Status.Text = if ($state.Repeat) { 'REPEAT ON.' } else { 'REPEAT OFF.' }
 }
+
 function Toggle-Mute {
-    if ($Volume.Value -gt 0) {
-        $state.LastVolume = [int][Math]::Round($Volume.Value)
-        $Volume.Value = 0
+    $percent = [int][Math]::Round($Volume.Value)
+    if ($percent -eq 0) {
+        # 0% already means silence. Do not turn it into an explicit mute state.
+        $state.Muted = $false
     } else {
-        $Volume.Value = $state.LastVolume
+        $state.Muted = -not $state.Muted
     }
+    $Player.IsMuted = $state.Muted
+    Update-MuteUI
+    Show-Osd $(if ($state.Muted -or $percent -eq 0) { 'MUTED' } else { "VOL $percent%" })
 }
+
 function Toggle-Fullscreen {
     if (-not $state.Fullscreen) {
         $state.OldState = $window.WindowState
@@ -280,9 +361,11 @@ function Toggle-Fullscreen {
         $Controls.Visibility = 'Collapsed'
         $Status.Visibility = 'Collapsed'
         $window.WindowState = 'Maximized'
-        [Windows.Input.Mouse]::OverrideCursor = [Windows.Input.Cursors]::None
+        $state.LastMouseMove = [DateTime]::Now
         $state.Fullscreen = $true
+        Update-OsdPosition
     } else {
+        $osdPopup.IsOpen = $false
         $window.WindowState = 'Normal'
         $window.WindowStyle = 'SingleBorderWindow'
         $window.ResizeMode = 'CanResize'
@@ -295,6 +378,7 @@ function Toggle-Fullscreen {
         $state.Fullscreen = $false
     }
 }
+
 $openDialog = [Microsoft.Win32.OpenFileDialog]::new()
 $openDialog.Title = 'Open media'
 $openDialog.Filter = 'Media files|*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.m4v;*.mp3;*.wav;*.wma;*.m4a;*.aac;*.flac|All files|*.*'
@@ -302,17 +386,58 @@ $openDialog.Multiselect = $false
 function Show-OpenDialog {
     if ($openDialog.ShowDialog($window)) { Open-Media $openDialog.FileName }
 }
-# Connect the interface controls and support dropping a media file onto the window.
+
 $OpenButton.Add_Click({ Show-OpenDialog })
 $PlayButton.Add_Click({ Toggle-Play })
 $StopButton.Add_Click({ Stop-Media })
 $RepeatButton.Add_Click({ Toggle-Repeat })
 $MuteButton.Add_Click({ Toggle-Mute })
+
 Update-Volume $Volume.Value
 $Volume.Add_ValueChanged({
     param($sender, $e)
     Update-Volume ([double]$e.NewValue)
 })
+
+$window.Add_PreviewMouseWheel({
+    param($sender, $e)
+    Adjust-Volume ($(if ($e.Delta -gt 0) { 5 } else { -5 }))
+    $e.Handled = $true
+})
+
+$window.Add_PreviewMouseMove({
+    param($sender, $e)
+    $pos = $e.GetPosition($window)
+    if ([Math]::Abs($pos.X - $state.LastMousePos.X) -gt 2 -or [Math]::Abs($pos.Y - $state.LastMousePos.Y) -gt 2) {
+        $state.LastMousePos = $pos
+        $state.LastMouseMove = [DateTime]::Now
+        if ($state.Fullscreen -and $null -ne [Windows.Input.Mouse]::OverrideCursor) {
+            [Windows.Input.Mouse]::OverrideCursor = $null
+        }
+    }
+})
+
+$window.Add_SizeChanged({ Update-OsdPosition })
+$window.Add_LocationChanged({ Update-OsdPosition })
+$window.Add_Deactivated({ $osdPopup.IsOpen = $false })
+
+$clickTimer = [Windows.Threading.DispatcherTimer]::new()
+$clickTimer.Interval = [TimeSpan]::FromMilliseconds([WinPlayNative]::DoubleClickTime())
+$clickTimer.Add_Tick({
+    $clickTimer.Stop()
+    Toggle-Play
+})
+
+$VideoBorder.Add_MouseLeftButtonDown({
+    param($sender, $e)
+    if ($e.ClickCount -eq 2) {
+        $clickTimer.Stop()
+        Toggle-Fullscreen
+    } elseif ($e.ClickCount -eq 1 -and $state.Loaded) {
+        $clickTimer.Start()
+    }
+})
+
 $Root.Add_PreviewDragOver({
     param($sender, $e)
     $e.Effects = if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { 'Copy' } else { 'None' }
@@ -327,7 +452,7 @@ $Root.Add_Drop({
     }
     Open-Media $files[0]
 })
-# Update UI state when media opens, ends, or cannot be played.
+
 $Player.Add_MediaOpened({
     $state.Loaded = $true
     $state.Seeking = $false
@@ -351,6 +476,7 @@ $Player.Add_MediaOpened({
     $CurrentTime.Text = Format-Time $Player.Position
     $Status.Text = 'PLAYING.'
 })
+
 $Player.Add_MediaEnded({
     if ($state.Repeat) {
         $Player.Stop()
@@ -365,54 +491,48 @@ $Player.Add_MediaEnded({
         $Status.Text = 'FINISHED.'
     }
 })
+
 $Player.Add_MediaFailed({
     param($sender, $e)
     $state.Loaded = $false
     Set-Playing $false
+    Reset-Timeline -ClearDuration
     Reset-PlayerUI
     $Status.Text = "WINDOWS COULD NOT PLAY THIS MEDIA: $($e.ErrorException.Message)"
 })
-# Wire seeking, fullscreen gestures, and keyboard shortcuts.
+
 $Timeline.Add_PreviewMouseLeftButtonDown({ $state.Seeking = $true })
+# During dragging, update the preview only; seek once when the mouse is released.
 $Timeline.Add_ValueChanged({
-    if ($state.Seeking -and $state.Loaded) { Set-MediaPosition $Timeline.Value }
+    if ($state.Seeking -and $state.Loaded) {
+        $CurrentTime.Text = Format-Time ([TimeSpan]::FromSeconds($Timeline.Value))
+    }
 })
 $Timeline.Add_PreviewMouseLeftButtonUp({
     if ($state.Loaded) { Set-MediaPosition $Timeline.Value }
     $state.Seeking = $false
 })
 $Timeline.Add_LostMouseCapture({ $state.Seeking = $false })
-$VideoBorder.Add_MouseLeftButtonDown({
-    param($sender, $e)
-    if ($e.ClickCount -eq 2) { Toggle-Fullscreen }
-})
+
 $keyHandler = [Windows.Input.KeyEventHandler]{
     param($sender, $e)
     switch ($e.Key) {
-        Space { Toggle-Play }
-        Left  { Seek-By -5 }
-        Right { Seek-By 5 }
-        Up    { $Volume.Value = [Math]::Min(100, $Volume.Value + 2) }
-        Down  { $Volume.Value = [Math]::Max(0, $Volume.Value - 2) }
-        M     { Toggle-Mute }
-        R     { Toggle-Repeat }
-        F11   { Toggle-Fullscreen }
-        Escape {
-            if (-not $state.Fullscreen) { return }
-            Toggle-Fullscreen
-        }
-        O {
-            if (-not ([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control)) { return }
-            Show-OpenDialog
-        }
-        PageUp   { }
-        PageDown { }
+        Space    { Toggle-Play }
+        Left     { Seek-By -5 }
+        Right    { Seek-By 5 }
+        Up       { Adjust-Volume 5 }
+        Down     { Adjust-Volume -5 }
+        M        { Toggle-Mute }
+        R        { Toggle-Repeat }
+        F11      { Toggle-Fullscreen }
+        Escape   { if ($state.Fullscreen) { Toggle-Fullscreen } else { return } }
+        O        { if ([Windows.Input.Keyboard]::Modifiers -band [Windows.Input.ModifierKeys]::Control) { Show-OpenDialog } else { return } }
         default  { return }
     }
     $e.Handled = $true
 }
 $window.AddHandler([Windows.Input.Keyboard]::PreviewKeyDownEvent, $keyHandler, $true)
-# Refresh the timeline periodically and initialize taskbar thumbnail controls.
+
 $timer = [Windows.Threading.DispatcherTimer]::new()
 $timer.Interval = [TimeSpan]::FromMilliseconds(250)
 $timer.Add_Tick({
@@ -420,32 +540,37 @@ $timer.Add_Tick({
         $Timeline.Value = [Math]::Min($Timeline.Maximum, $Player.Position.TotalSeconds)
         $CurrentTime.Text = Format-Time $Player.Position
     }
+    if ($osdPopup.IsOpen -and (-not $state.Fullscreen -or [DateTime]::Now -ge $state.OsdHideAt)) {
+        $osdPopup.IsOpen = $false
+    }
+    if ($state.Fullscreen -and $null -eq [Windows.Input.Mouse]::OverrideCursor) {
+        if (([DateTime]::Now - $state.LastMouseMove).TotalSeconds -ge 2.5) {
+            [Windows.Input.Mouse]::OverrideCursor = [Windows.Input.Cursors]::None
+        }
+    }
 })
 $timer.Start()
+
 $window.Add_Loaded({
     $hwnd = [System.Windows.Interop.WindowInteropHelper]::new($window).Handle
-    try {
-        [WinPlayNative]::InitTaskbar($hwnd)
-    } catch {
-        $Status.Text = "TASKBAR BUTTON ERROR: $($_.Exception.Message)"
-    }
+    try { [WinPlayNative]::InitTaskbar($hwnd) } catch { $Status.Text = "TASKBAR BUTTON ERROR: $($_.Exception.Message)" }
     $source = [System.Windows.Interop.HwndSource]::FromHwnd($hwnd)
     $script:winPlaySource = $source
     $script:winPlayHook = [System.Windows.Interop.HwndSourceHook]{
         param($wnd, $message, $wParam, $lParam, [ref]$handled)
-        if ($message -eq 0x111 -and
-            (($wParam.ToInt64() -band 0xFFFF) -eq 1) -and
-            ((($wParam.ToInt64() -shr 16) -band 0xFFFF) -eq 0x1800)) {
+        if ($message -eq 0x111 -and (($wParam.ToInt64() -band 0xFFFF) -eq 1) -and ((($wParam.ToInt64() -shr 16) -band 0xFFFF) -eq 0x1800)) {
             Toggle-Play
-            $handled = $true
+            $handled.Value = $true
         }
         [IntPtr]::Zero
     }
     $source.AddHook($script:winPlayHook)
     if ($startupPath) { Open-Media $startupPath }
 })
-# Release playback and system resources when the window closes.
+
 $window.Add_Closed({
+    $clickTimer.Stop()
+    $osdPopup.IsOpen = $false
     [Windows.Input.Mouse]::OverrideCursor = $null
     $timer.Stop()
     if ($null -ne $script:winPlaySource -and $null -ne $script:winPlayHook) {
