@@ -9,8 +9,6 @@ public static class WinPlayNative{
 [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int n);
 [DllImport("kernel32.dll")]static extern uint SetThreadExecutionState(uint f);
 [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr hIcon);
-[DllImport("user32.dll")]static extern uint GetDoubleClickTime();
-public static uint DoubleClickTime(){return GetDoubleClickTime();}
 public static void HideConsole(){var h=GetConsoleWindow();if(h!=IntPtr.Zero)ShowWindow(h,0);}
 public static void KeepAwake(bool a){SetThreadExecutionState(a?0x80000003u:0x80000000u);}
 
@@ -352,6 +350,7 @@ function Toggle-Mute {
 
 function Toggle-Fullscreen {
     if (-not $state.Fullscreen) {
+        if (-not $state.Loaded -or $Player.NaturalVideoWidth -le 0 -or $Player.NaturalVideoHeight -le 0) { return }
         $state.OldState = $window.WindowState
         $window.WindowState = 'Normal'
         $window.WindowStyle = 'None'
@@ -421,20 +420,13 @@ $window.Add_SizeChanged({ Update-OsdPosition })
 $window.Add_LocationChanged({ Update-OsdPosition })
 $window.Add_Deactivated({ $osdPopup.IsOpen = $false })
 
-$clickTimer = [Windows.Threading.DispatcherTimer]::new()
-$clickTimer.Interval = [TimeSpan]::FromMilliseconds([WinPlayNative]::DoubleClickTime())
-$clickTimer.Add_Tick({
-    $clickTimer.Stop()
-    Toggle-Play
-})
-
 $VideoBorder.Add_MouseLeftButtonDown({
     param($sender, $e)
     if ($e.ClickCount -eq 2) {
-        $clickTimer.Stop()
+        if ($state.Loaded) { Toggle-Play }
         Toggle-Fullscreen
     } elseif ($e.ClickCount -eq 1 -and $state.Loaded) {
-        $clickTimer.Start()
+        Toggle-Play
     }
 })
 
@@ -569,7 +561,6 @@ $window.Add_Loaded({
 })
 
 $window.Add_Closed({
-    $clickTimer.Stop()
     $osdPopup.IsOpen = $false
     [Windows.Input.Mouse]::OverrideCursor = $null
     $timer.Stop()
