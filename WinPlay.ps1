@@ -9,8 +9,6 @@ public static class WinPlayNative{
 [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int n);
 [DllImport("kernel32.dll")]static extern uint SetThreadExecutionState(uint f);
 [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr hIcon);
-[DllImport("user32.dll")]static extern uint GetDoubleClickTime();
-public static uint DoubleClickTime(){return GetDoubleClickTime();}
 public static void HideConsole(){var h=GetConsoleWindow();if(h!=IntPtr.Zero)ShowWindow(h,0);}
 public static void KeepAwake(bool a){SetThreadExecutionState(a?0x80000003u:0x80000000u);}
 
