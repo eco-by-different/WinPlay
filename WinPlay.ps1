@@ -237,9 +237,11 @@ function Reset-PlayerUI {
     $window.Title = 'WinPlay 1.3 - powered by Windows'
 }
 
-function Update-MuteUI {
+function Update-AudioUI([switch]$Osd) {
+    $percent = [int][Math]::Round($Volume.Value)
     $MuteButton.Content = if ($state.Muted) { 'UNMUTE' } else { 'MUTE' }
-    $MuteButton.Tag = if ($state.Muted -or $Volume.Value -eq 0) { 'Muted' } else { $null }
+    $MuteButton.Tag = if ($state.Muted -or $percent -eq 0) { 'Muted' } else { $null }
+    if ($Osd) { Show-Osd $(if ($state.Muted -or $percent -eq 0) { 'MUTED' } else { "VOL $percent%" }) }
 }
 
 function Update-Volume([double]$value) {
@@ -249,7 +251,7 @@ function Update-Volume([double]$value) {
     $state.Muted = $false
     $Player.IsMuted = $false
     $VolumePercent.Text = "$percent%"
-    Update-MuteUI
+    Update-AudioUI
 }
 
 function Adjust-Volume([int]$delta) {
@@ -257,7 +259,7 @@ function Adjust-Volume([int]$delta) {
     $target = [Math]::Max(0, [Math]::Min(100, $current + $delta))
     if ($target -ne $current) {
         $Volume.Value = $target
-        Show-Osd $(if ($target -eq 0 -or $state.Muted) { 'MUTED' } else { "VOL $target%" })
+        Update-AudioUI -Osd
     }
 }
 
@@ -338,15 +340,10 @@ function Toggle-Repeat {
 
 function Toggle-Mute {
     $percent = [int][Math]::Round($Volume.Value)
-    if ($percent -eq 0) {
-        # 0% already means silence. Do not turn it into an explicit mute state.
-        $state.Muted = $false
-    } else {
-        $state.Muted = -not $state.Muted
-    }
+    # 0% is silence, not an explicit mute state.
+    $state.Muted = ($percent -ne 0 -and -not $state.Muted)
     $Player.IsMuted = $state.Muted
-    Update-MuteUI
-    Show-Osd $(if ($state.Muted -or $percent -eq 0) { 'MUTED' } else { "VOL $percent%" })
+    Update-AudioUI -Osd
 }
 
 function Toggle-Fullscreen {
